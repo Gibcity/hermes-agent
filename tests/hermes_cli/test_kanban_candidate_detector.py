@@ -63,24 +63,26 @@ class TestConfigDefaults:
 
 class TestDefaultPhraseLists:
     def test_default_force_phrases_contents(self):
-        expected = [
+        expected = (
+            "make a board",
+            "kanban this",
             "dispatch",
             "parallel",
             "workers",
             "night shift",
             "keep track of this",
             "break this into tasks",
-        ]
+        )
         assert DEFAULT_FORCE_PHRASES == expected
 
     def test_default_never_phrases_contents(self):
-        expected = [
+        expected = (
             "don't create tasks",
             "do not create tasks",
             "no kanban",
             "just answer",
             "answer only",
-        ]
+        )
         assert DEFAULT_NEVER_PHRASES == expected
 
 
@@ -108,7 +110,7 @@ class TestScoreMessage:
     def test_force_phrase_creates_suggestion(self):
         """A force-phrase creates SUGGEST even when the raw score is low."""
         result = score_message(
-            "break this into tasks",
+            "make a board for this",
             DetectorConfig(enabled=True, mode="suggest"),
         )
         assert result.action == CandidateAction.SUGGEST

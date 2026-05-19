@@ -19,14 +19,37 @@ class CandidateAction(str, Enum):
     AUTO_DECOMPOSE = "auto_decompose"
 
 
+# ---------------------------------------------------------------------------
+# Phrase lists
+# ---------------------------------------------------------------------------
+DEFAULT_FORCE_PHRASES = (
+    "make a board",
+    "kanban this",
+    "dispatch",
+    "parallel",
+    "workers",
+    "night shift",
+    "keep track of this",
+    "break this into tasks",
+)
+
+DEFAULT_NEVER_PHRASES = (
+    "don't create tasks",
+    "do not create tasks",
+    "no kanban",
+    "just answer",
+    "answer only",
+)
+
+
 @dataclass
 class DetectorConfig:
     enabled: bool = False
     mode: str = "suggest"
     min_score: int = 3
     auto_create_min_score: int = 4
-    force_phrases: list[str] = field(default_factory=lambda: list(DEFAULT_FORCE_PHRASES))
-    never_phrases: list[str] = field(default_factory=lambda: list(DEFAULT_NEVER_PHRASES))
+    force_phrases: tuple[str, ...] = DEFAULT_FORCE_PHRASES
+    never_phrases: tuple[str, ...] = DEFAULT_NEVER_PHRASES
 
 
 @dataclass
@@ -43,34 +66,13 @@ CandidateScore = CandidateDecision
 
 
 # ---------------------------------------------------------------------------
-# Phrase lists
-# ---------------------------------------------------------------------------
-DEFAULT_NEVER_PHRASES = [
-    "don't create tasks",
-    "do not create tasks",
-    "no kanban",
-    "just answer",
-    "answer only",
-]
-
-DEFAULT_FORCE_PHRASES = [
-    "dispatch",
-    "parallel",
-    "workers",
-    "night shift",
-    "keep track of this",
-    "break this into tasks",
-]
-
-
-# ---------------------------------------------------------------------------
 # Scoring helpers
 # ---------------------------------------------------------------------------
-def _detect_never_phrase(text: str, phrases: list[str]) -> bool:
+def _detect_never_phrase(text: str, phrases: tuple[str, ...]) -> bool:
     return any(phrase in text for phrase in phrases)
 
 
-def _detect_force_phrase(text: str, phrases: list[str]) -> bool:
+def _detect_force_phrase(text: str, phrases: tuple[str, ...]) -> bool:
     return any(phrase in text for phrase in phrases)
 
 
