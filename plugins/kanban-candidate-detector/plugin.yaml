@@ -1,0 +1,6 @@
+name: kanban-candidate-detector
+version: 0.1.0
+description: "Deterministically detect Kanban-worthy prompts and suggest or create review cards."
+author: "Hermes Agent"
+hooks:
+  - pre_llm_call
