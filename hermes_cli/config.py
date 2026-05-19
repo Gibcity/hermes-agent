@@ -1560,6 +1560,16 @@ DEFAULT_CONFIG = {
         # worker process (if still running host-locally) is terminated
         # before the reclaim.  0 disables stale detection entirely.
         "dispatch_stale_timeout_seconds": 14400,
+        # Candidate detector — deterministic phrase-based scoring that
+        # decides whether a user message should trigger kanban board
+        # creation, a suggestion prompt, or be ignored entirely.
+        "candidate_detector": {
+            "enabled": False,
+            "mode": "suggest",
+            "min_score": 3,
+            "auto_create_min_score": 4,
+            "create_status": "blocked",
+        },
     },
 
     # execute_code settings — controls the tool used for programmatic tool calls.

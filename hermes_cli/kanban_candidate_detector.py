@@ -48,6 +48,7 @@ class DetectorConfig:
     mode: str = "suggest"
     min_score: int = 3
     auto_create_min_score: int = 4
+    create_status: str = "blocked"
     force_phrases: tuple[str, ...] = DEFAULT_FORCE_PHRASES
     never_phrases: tuple[str, ...] = DEFAULT_NEVER_PHRASES
 
@@ -63,6 +64,51 @@ class CandidateDecision:
 
 # Backwards alias — harmless for existing consumers.
 CandidateScore = CandidateDecision
+
+
+# ---------------------------------------------------------------------------
+# Config loader
+# ---------------------------------------------------------------------------
+def config_from_mapping(config: dict | None) -> DetectorConfig:
+    """Build a ``DetectorConfig`` from a nested config dict.
+
+    Reads ``kanban.candidate_detector`` when present; falls back to
+    dataclass defaults for any missing or malformed keys.
+    """
+    if config is None:
+        return DetectorConfig()
+
+    kanban = config.get("kanban") if isinstance(config, dict) else None
+    cd = kanban.get("candidate_detector") if isinstance(kanban, dict) else None
+    if not isinstance(cd, dict):
+        return DetectorConfig()
+
+    def _get(key: str, default):
+        val = cd.get(key)
+        if val is None:
+            return default
+        return val
+
+    enabled = bool(_get("enabled", False))
+    mode = str(_get("mode", "suggest"))
+    min_score = int(_get("min_score", 3))
+    auto_create_min_score = int(_get("auto_create_min_score", 4))
+    create_status = str(_get("create_status", "blocked"))
+
+    force = _get("force_phrases", DEFAULT_FORCE_PHRASES)
+    never = _get("never_phrases", DEFAULT_NEVER_PHRASES)
+    force_phrases = tuple(force) if isinstance(force, (list, tuple)) else DEFAULT_FORCE_PHRASES
+    never_phrases = tuple(never) if isinstance(never, (list, tuple)) else DEFAULT_NEVER_PHRASES
+
+    return DetectorConfig(
+        enabled=enabled,
+        mode=mode,
+        min_score=min_score,
+        auto_create_min_score=auto_create_min_score,
+        create_status=create_status,
+        force_phrases=force_phrases,
+        never_phrases=never_phrases,
+    )
 
 
 # ---------------------------------------------------------------------------

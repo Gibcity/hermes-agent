@@ -16,6 +16,7 @@ from hermes_cli.kanban_candidate_detector import (
     DEFAULT_FORCE_PHRASES,
     DEFAULT_NEVER_PHRASES,
     DetectorConfig,
+    config_from_mapping,
     make_idempotency_key,
     score_message,
 )
@@ -262,3 +263,28 @@ class TestMakeIdempotencyKey:
             session_id="s1", turn_index=5, user_message="same request"
         )
         assert key1 != key2
+
+
+class TestConfigFromMapping:
+    def test_config_from_mapping_reads_nested_candidate_detector(self):
+        cfg = config_from_mapping(
+            {
+                "kanban": {
+                    "candidate_detector": {
+                        "enabled": True,
+                        "mode": "triage_review",
+                        "min_score": 2,
+                        "auto_create_min_score": 5,
+                    }
+                }
+            }
+        )
+        assert cfg.enabled is True
+        assert cfg.mode == "triage_review"
+        assert cfg.min_score == 2
+        assert cfg.auto_create_min_score == 5
+
+    def test_config_from_mapping_defaults_disabled(self):
+        cfg = config_from_mapping({})
+        assert cfg.enabled is False
+        assert cfg.mode == "suggest"
