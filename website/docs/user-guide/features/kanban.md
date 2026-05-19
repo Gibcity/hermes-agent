@@ -237,8 +237,8 @@ kanban:
 
 - `mode: off` — detector runs silently but produces no cards.
 - `mode: suggest` — emits a suggestion the user can accept or ignore (default safest start).
-- `mode: triage_review` — auto-creates cards in `triage` for human sorting.
-- `mode: auto_decompose` — auto-creates cards and immediately runs the decomposer. Use only after you trust your profile descriptions and routing policy.
+- `mode: triage_review` — auto-creates a human-review card using `create_status` (`blocked` by default; `triage` only when you are ready for the decomposer path).
+- `mode: auto_decompose` — returns an auto-decompose action for future routing policy. Do not use it for risky boards until you trust profile descriptions and have a human-approved dispatch policy.
 
 ### Recommended TRACER setup
 
