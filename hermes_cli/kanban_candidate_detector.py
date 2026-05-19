@@ -238,3 +238,95 @@ def make_idempotency_key(session_id: str, turn_index: int, user_message: str) ->
     safe_session = session_id or "no-session"
     digest = hashlib.sha256(user_message.encode("utf-8")).hexdigest()
     return f"kanban-candidate:v1:{safe_session}:{turn_index}:{digest}"
+
+
+# ---------------------------------------------------------------------------
+# Card creation helpers
+# ---------------------------------------------------------------------------
+@dataclass(frozen=True)
+class CandidateCardResult:
+    task_id: str
+    created_status: str
+    idempotency_key: str
+
+
+def _title_from_message(user_message: str) -> str:
+    """Normalize whitespace and build a short review-card title."""
+    text = " ".join(user_message.split())
+    if not text:
+        text = "Review Kanban candidate"
+    title = ("Review: " + text)[:80]
+    return title
+
+
+def _card_body(decision: CandidateDecision, user_message: str) -> str:
+    """Build a structured body for the candidate review card."""
+    lines = []
+    lines.append("## Original request")
+    lines.append(user_message)
+    lines.append("")
+    lines.append("## Detector evidence")
+    lines.append(f"- score: {decision.score}")
+    lines.append(f"- action: {decision.action.value}")
+    lines.append(f"- signals: {', '.join(decision.signals) or '(none)'}")
+    lines.append(f"- forced: {decision.forced}")
+    lines.append("")
+    lines.append("## Required first action")
+    lines.append(
+        "This card must be reviewed by a human before dispatch. "
+        "Do not auto-start workers until the review gate is cleared."
+    )
+    return "\n".join(lines)
+
+
+def create_candidate_card(
+    *,
+    decision: CandidateDecision,
+    user_message: str,
+    session_id: str | None = None,
+    turn_index: int = 0,
+    assignee: str | None = None,
+    create_status: str = "blocked",
+    board: str | None = None,
+) -> CandidateCardResult:
+    """Create a kanban review card for a scored candidate message.
+
+    The creation is idempotent: calling with the same arguments returns the
+    existing task instead of creating a duplicate.
+    """
+    import hermes_cli.kanban_db as kb
+
+    idempotency_key = make_idempotency_key(
+        session_id=session_id or "no-session",
+        turn_index=turn_index,
+        user_message=user_message,
+    )
+    title = _title_from_message(user_message)
+    body = _card_body(decision, user_message)
+    triage = create_status == "triage"
+    initial_status = "blocked" if create_status == "blocked" else "running"
+
+    with kb.connect(board=board) as conn:
+        task_id = kb.create_task(
+            conn,
+            title=title,
+            body=body,
+            assignee=assignee,
+            created_by="kanban-candidate-detector",
+            priority=1,
+            triage=triage,
+            initial_status=initial_status,
+            idempotency_key=idempotency_key,
+            session_id=session_id,
+            board=board,
+        )
+        task = kb.get_task(conn, task_id)
+
+    if task is None:
+        raise RuntimeError(f"Task {task_id} not found immediately after creation")
+
+    return CandidateCardResult(
+        task_id=task_id,
+        created_status=task.status,
+        idempotency_key=idempotency_key,
+    )

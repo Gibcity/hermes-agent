@@ -288,3 +288,99 @@ class TestConfigFromMapping:
         cfg = config_from_mapping({})
         assert cfg.enabled is False
         assert cfg.mode == "suggest"
+
+
+class TestCandidateCardCreation:
+    """Tests for create_candidate_card and helpers — requires kanban_db."""
+
+    @pytest.fixture
+    def kanban_home(self, tmp_path, monkeypatch):
+        """Create a temporary Hermes home, init kanban DB, and return the path."""
+        from pathlib import Path
+        import hermes_cli.kanban_db as kb
+
+        home = tmp_path / ".hermes"
+        home.mkdir(parents=True, exist_ok=True)
+        monkeypatch.setenv("HERMES_HOME", str(home))
+        monkeypatch.setattr(Path, "home", lambda: tmp_path)
+        kb.init_db()
+        return home
+
+    def test_create_candidate_card_is_idempotent(self, kanban_home):
+        from hermes_cli.kanban_candidate_detector import (
+            CandidateCardResult,
+            CandidateDecision,
+            CandidateAction,
+            create_candidate_card,
+            score_message,
+            DetectorConfig,
+        )
+        import hermes_cli.kanban_db as kb
+
+        msg = "Audit TRACER backend and frontend, then review with browser QA."
+        cfg = DetectorConfig(enabled=True, mode="triage_review", min_score=3)
+        decision = score_message(msg, cfg)
+        assert decision.action == CandidateAction.CREATE_REVIEW_CARD
+
+        first = create_candidate_card(
+            decision=decision,
+            user_message=msg,
+            session_id="s1",
+            turn_index=2,
+            assignee="tracer-agent-studio-dev",
+            create_status="blocked",
+        )
+        second = create_candidate_card(
+            decision=decision,
+            user_message=msg,
+            session_id="s1",
+            turn_index=2,
+            assignee="tracer-agent-studio-dev",
+            create_status="blocked",
+        )
+
+        assert isinstance(first, CandidateCardResult)
+        assert first.task_id == second.task_id
+        assert first.created_status == "blocked"
+
+        with kb.connect() as conn:
+            tasks = kb.list_tasks(conn)
+            task = kb.get_task(conn, first.task_id)
+
+        assert len(tasks) == 1
+        assert task.status == "blocked"
+        assert task.assignee == "tracer-agent-studio-dev"
+        assert "Detector evidence" in task.body
+        assert "risk_human_gate" in task.body
+
+    def test_create_candidate_card_triage_status(self, kanban_home):
+        from hermes_cli.kanban_candidate_detector import (
+            CandidateCardResult,
+            CandidateAction,
+            create_candidate_card,
+            score_message,
+            DetectorConfig,
+        )
+        import hermes_cli.kanban_db as kb
+
+        msg = "Audit TRACER backend and frontend, then review with browser QA."
+        cfg = DetectorConfig(enabled=True, mode="triage_review", min_score=3)
+        decision = score_message(msg, cfg)
+        assert decision.action == CandidateAction.CREATE_REVIEW_CARD
+
+        result = create_candidate_card(
+            decision=decision,
+            user_message=msg,
+            session_id="s1",
+            turn_index=3,
+            assignee="tracer-agent-studio-dev",
+            create_status="triage",
+        )
+
+        assert isinstance(result, CandidateCardResult)
+        assert result.created_status == "triage"
+
+        with kb.connect() as conn:
+            task = kb.get_task(conn, result.task_id)
+
+        assert task.status == "triage"
