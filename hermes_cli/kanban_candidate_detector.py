@@ -21,13 +21,16 @@ class CandidateAction(str, Enum):
 
 @dataclass
 class DetectorConfig:
-    enabled: bool = True
+    enabled: bool = False
     mode: str = "suggest"
     min_score: int = 3
+    auto_create_min_score: int = 4
+    force_phrases: list[str] = field(default_factory=lambda: list(DEFAULT_FORCE_PHRASES))
+    never_phrases: list[str] = field(default_factory=lambda: list(DEFAULT_NEVER_PHRASES))
 
 
 @dataclass
-class CandidateScore:
+class CandidateDecision:
     action: CandidateAction
     score: int
     signals: list[str] = field(default_factory=list)
@@ -35,95 +38,118 @@ class CandidateScore:
     forced: bool = False
 
 
+# Backwards alias — harmless for existing consumers.
+CandidateScore = CandidateDecision
+
+
 # ---------------------------------------------------------------------------
 # Phrase lists
 # ---------------------------------------------------------------------------
-_NEVER_PHRASES = [
+DEFAULT_NEVER_PHRASES = [
+    "don't create tasks",
+    "do not create tasks",
     "no kanban",
     "just answer",
-    "don't create a board",
-    "do not create a board",
-    "no board",
-    "dont create a board",
+    "answer only",
 ]
 
-_FORCE_PHRASES = [
-    "make a board",
-    "create a kanban",
-    "add to board",
-    "create a board",
-    "kanban for this",
-    "board for this",
+DEFAULT_FORCE_PHRASES = [
+    "dispatch",
+    "parallel",
+    "workers",
+    "night shift",
+    "keep track of this",
+    "break this into tasks",
 ]
 
 
 # ---------------------------------------------------------------------------
 # Scoring helpers
 # ---------------------------------------------------------------------------
-def _detect_never_phrase(text: str) -> bool:
-    return any(phrase in text for phrase in _NEVER_PHRASES)
+def _detect_never_phrase(text: str, phrases: list[str]) -> bool:
+    return any(phrase in text for phrase in phrases)
 
 
-def _detect_force_phrase(text: str) -> bool:
-    return any(phrase in text for phrase in _FORCE_PHRASES)
+def _detect_force_phrase(text: str, phrases: list[str]) -> bool:
+    return any(phrase in text for phrase in phrases)
 
 
 def _score_signals(text: str) -> tuple[int, list[str]]:
     score = 0
     signals = []
 
-    if "tracer" in text:
-        score += 1
-        signals.append("tracer")
-
     specialist_count = text.count("specialist")
-    if specialist_count >= 2:
+    domain_keywords = ["frontend", "backend", "devops", "qa", "design", "mobile", "security"]
+    found_domains = [kw for kw in domain_keywords if kw in text]
+    has_multi = specialist_count >= 2 or len(found_domains) >= 2
+    has_parallel = "frontend" in text and "backend" in text
+    has_review = "review" in text
+    has_risk = "risk" in text or "human gate" in text
+    has_complexity = any(
+        w in text
+        for w in (
+            "break down",
+            "decompose",
+            "implement",
+            "build",
+            "architecture",
+            "compare",
+            "audit",
+            "fix what is safe",
+        )
+    )
+    has_durable = any(
+        w in text for w in ("workers", "dispatch", "night shift", "keep track of this")
+    )
+
+    if has_durable:
+        score += 1
+        signals.append("durable_background")
+
+    if has_multi:
         score += 1
         signals.append("multi_specialist")
 
-    if "frontend" in text and "backend" in text:
+    if has_parallel:
         score += 1
         signals.append("parallelizable")
 
-    if "review" in text:
+    if has_review:
         score += 1
         signals.append("review_gate")
 
-    if specialist_count >= 2 and "review" in text:
-        score += 1
-        signals.append("risk_human_gate")
-    elif "risk" in text or "human gate" in text:
+    if (has_review and (has_multi or has_parallel)) or has_risk:
         score += 1
         signals.append("risk_human_gate")
 
-    if any(w in text for w in ("break down", "decompose", "implement", "build", "architecture")):
+    if has_complexity:
         score += 1
-        signals.append("complex_task")
+        signals.append("complexity")
 
     return score, signals
 
 
-def _resolve_action(mode: str, score: int, min_score: int) -> CandidateAction:
-    if mode == "triage_review" and score >= min_score:
-        return CandidateAction.CREATE_REVIEW_CARD
-    if mode == "suggest" and score >= 2:
+def _resolve_action(cfg: DetectorConfig, score: int, forced: bool) -> CandidateAction:
+    if not forced and score < cfg.min_score:
+        return CandidateAction.IGNORE
+    if cfg.mode == "suggest" or score < cfg.auto_create_min_score:
         return CandidateAction.SUGGEST
-    if score >= 5:
+    if cfg.mode == "auto_decompose":
         return CandidateAction.AUTO_DECOMPOSE
-    return CandidateAction.IGNORE
+    return CandidateAction.CREATE_REVIEW_CARD
 
 
 # ---------------------------------------------------------------------------
 # Public API
 # ---------------------------------------------------------------------------
-def score_message(message: str, config: DetectorConfig) -> CandidateScore:
-    """Score *message* and return a ``CandidateScore``.
+def score_message(message: str, config: DetectorConfig) -> CandidateDecision:
+    """Score *message* and return a ``CandidateDecision``.
 
     The scorer is entirely deterministic: phrase matching, keyword counting,
     and explicit signal emission.  No network or LLM calls are made.
     """
     if not config.enabled:
-        return CandidateScore(
+        return CandidateDecision(
             action=CandidateAction.IGNORE,
             score=0,
             signals=[],
@@ -133,8 +159,8 @@ def score_message(message: str, config: DetectorConfig) -> CandidateScore:
 
     text = message.lower()
 
-    if _detect_never_phrase(text):
-        return CandidateScore(
+    if _detect_never_phrase(text, config.never_phrases):
+        return CandidateDecision(
             action=CandidateAction.IGNORE,
             score=0,
             signals=["never_phrase"],
@@ -142,29 +168,25 @@ def score_message(message: str, config: DetectorConfig) -> CandidateScore:
             forced=False,
         )
 
-    if _detect_force_phrase(text):
-        return CandidateScore(
-            action=CandidateAction.SUGGEST,
-            score=2,
-            signals=["force_phrase"],
-            suppressed=False,
-            forced=True,
-        )
-
+    forced = _detect_force_phrase(text, config.force_phrases)
     raw_score, signals = _score_signals(text)
-    action = _resolve_action(config.mode, raw_score, config.min_score)
 
-    return CandidateScore(
+    if forced:
+        signals.append("force_phrase")
+
+    action = _resolve_action(config, raw_score, forced)
+
+    return CandidateDecision(
         action=action,
         score=raw_score,
         signals=signals,
         suppressed=False,
-        forced=False,
+        forced=forced,
     )
 
 
 def make_idempotency_key(session_id: str, turn_index: int, user_message: str) -> str:
     """Return a stable, deterministic idempotency key for a candidate request."""
-    payload = f"{session_id}:{turn_index}:{user_message}"
-    digest = hashlib.sha256(payload.encode("utf-8")).hexdigest()
-    return f"kanban-candidate:v1:{digest}"
+    safe_session = session_id or "no-session"
+    digest = hashlib.sha256(user_message.encode("utf-8")).hexdigest()
+    return f"kanban-candidate:v1:{safe_session}:{turn_index}:{digest}"
