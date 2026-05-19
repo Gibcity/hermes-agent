@@ -217,6 +217,48 @@ hermes kanban create "nightly ops review" \
     --json
 ```
 
+## Kanban candidate detector
+
+Hermes can optionally detect prompts that should become durable Kanban work instead of being handled as ephemeral chat replies. The candidate detector inspects incoming messages (CLI, gateway, or dashboard) and, when a prompt looks like a task — multi-step, time-bounded, assignable to a profile, or better tracked than forgotten — it surfaces a Kanban card rather than (or in addition to) an immediate answer.
+
+V1 is deterministic and **disabled by default**.
+
+### Configuration
+
+```yaml
+kanban:
+  candidate_detector:
+    enabled: true
+    mode: suggest          # off | suggest | triage_review | auto_decompose
+    min_score: 3
+    auto_create_min_score: 4
+    create_status: blocked # blocked | triage
+```
+
+- `mode: off` — detector runs silently but produces no cards.
+- `mode: suggest` — emits a suggestion the user can accept or ignore (default safest start).
+- `mode: triage_review` — auto-creates cards in `triage` for human sorting.
+- `mode: auto_decompose` — auto-creates cards and immediately runs the decomposer. Use only after you trust your profile descriptions and routing policy.
+
+### Recommended TRACER setup
+
+- Start with `mode: suggest`.
+- Move to `mode: triage_review` only after profile descriptions are filled.
+- Keep `create_status: blocked` while `kanban.auto_decompose: true`.
+- Do not use `auto_decompose` mode for risky code / database / deploy tasks unless a human explicitly approves the routing policy.
+
+### Useful profile descriptions
+
+Good descriptions are the routing signal for both the candidate detector and the decomposer. Set them with:
+
+```bash
+hermes profile describe tracer-agent-studio-dev --text "Human-facing TRACER orchestrator profile. Best for planning, routing, review cards, and high-level coordination; should not directly modify product code without an explicit task gate."
+hermes profile describe tracer-build --text "TRACER implementation worker for backend/platform changes in isolated worktrees. Best for code edits, tests, and narrow build tasks with explicit acceptance gates."
+hermes profile describe tracer-review-spec --text "TRACER review/spec gate. Best for checking implementation against plans, evidence, test coverage, and product-truth constraints before merge or dispatch."
+hermes profile describe tracer-ui --text "TRACER frontend/UI worker. Best for spatial canvas UX, browser QA, React/Vite work, and avoiding generic chatbot-style UI patterns."
+hermes profile describe tracer3-mvp --text "TRACER backend/product profile for the main MVP repo. Best for spatial-memory/backend contracts, evidence-first implementation, and runtime verification."
+```
+
 ### Bulk CLI verbs
 
 All the lifecycle verbs accept multiple ids so you can clean up a batch
