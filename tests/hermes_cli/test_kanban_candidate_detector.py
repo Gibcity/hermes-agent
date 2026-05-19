@@ -289,6 +289,74 @@ class TestConfigFromMapping:
         assert cfg.enabled is False
         assert cfg.mode == "suggest"
 
+    def test_config_from_mapping_coerces_malformed_min_score(self):
+        """Malformed min_score/auto_create_min_score should not raise; fall back to defaults."""
+        cfg = config_from_mapping(
+            {
+                "kanban": {
+                    "candidate_detector": {
+                        "enabled": True,
+                        "min_score": "not_a_number",
+                        "auto_create_min_score": None,
+                    }
+                }
+            }
+        )
+        assert cfg.enabled is True
+        assert cfg.min_score == 3  # default
+        assert cfg.auto_create_min_score == 4  # default
+
+    def test_config_from_mapping_coerces_float_min_score(self):
+        """Float-like values should coerce safely to int."""
+        cfg = config_from_mapping(
+            {
+                "kanban": {
+                    "candidate_detector": {
+                        "enabled": True,
+                        "min_score": 2.7,
+                        "auto_create_min_score": "5",
+                    }
+                }
+            }
+        )
+        assert cfg.min_score == 2
+        assert cfg.auto_create_min_score == 5
+
+
+class TestModeOff:
+    def test_mode_off_ignores_even_with_force_phrase(self):
+        """mode='off' must return IGNORE even if enabled and force phrase is present."""
+        result = score_message(
+            "make a board for this",
+            DetectorConfig(enabled=True, mode="off"),
+        )
+        assert result.action == CandidateAction.IGNORE
+        assert result.forced is False
+
+
+class TestRiskyTracerCodeSafety:
+    def test_triage_review_risky_tracer_does_not_auto_decompose(self):
+        """Risky TRACER code/review request in triage_review must never return AUTO_DECOMPOSE."""
+        msg = (
+            "Audit the TRACER backend and frontend, compare both approaches, "
+            "fix what is safe, then review with browser QA before dispatching workers."
+        )
+        result = score_message(
+            msg,
+            DetectorConfig(enabled=True, mode="triage_review", min_score=3, auto_create_min_score=4),
+        )
+        assert result.action != CandidateAction.AUTO_DECOMPOSE
+        assert result.action in (CandidateAction.CREATE_REVIEW_CARD, CandidateAction.SUGGEST)
+
+    def test_triage_review_code_request_does_not_auto_decompose(self):
+        """A code-heavy request in triage_review mode must not return AUTO_DECOMPOSE."""
+        result = score_message(
+            "build auth service with frontend specialist and backend specialist",
+            DetectorConfig(enabled=True, mode="triage_review", min_score=3, auto_create_min_score=4),
+        )
+        assert result.action != CandidateAction.AUTO_DECOMPOSE
+        assert result.action in (CandidateAction.CREATE_REVIEW_CARD, CandidateAction.SUGGEST)
+
 
 class TestCandidateCardCreation:
     """Tests for create_candidate_card and helpers — requires kanban_db."""
@@ -384,3 +452,36 @@ class TestCandidateCardCreation:
             task = kb.get_task(conn, result.task_id)
 
         assert task.status == "triage"
+
+    def test_create_candidate_card_unknown_status_defaults_to_blocked(self, kanban_home):
+        """Any create_status other than 'triage' should be treated as blocked."""
+        from hermes_cli.kanban_candidate_detector import (
+            CandidateCardResult,
+            CandidateAction,
+            create_candidate_card,
+            score_message,
+            DetectorConfig,
+        )
+        import hermes_cli.kanban_db as kb
+
+        msg = "Audit TRACER backend and frontend, then review with browser QA."
+        cfg = DetectorConfig(enabled=True, mode="triage_review", min_score=3)
+        decision = score_message(msg, cfg)
+        assert decision.action == CandidateAction.CREATE_REVIEW_CARD
+
+        result = create_candidate_card(
+            decision=decision,
+            user_message=msg,
+            session_id="s1",
+            turn_index=4,
+            assignee="tracer-agent-studio-dev",
+            create_status="random_status",
+        )
+
+        assert isinstance(result, CandidateCardResult)
+        assert result.created_status == "blocked"
+
+        with kb.connect() as conn:
+            task = kb.get_task(conn, result.task_id)
+
+        assert task.status == "blocked"

@@ -66,6 +66,16 @@ class CandidateDecision:
 CandidateScore = CandidateDecision
 
 
+def _safe_int(val, default: int) -> int:
+    """Coerce *val* to int; return *default* on any failure."""
+    if val is None:
+        return default
+    try:
+        return int(val)
+    except (ValueError, TypeError):
+        return default
+
+
 # ---------------------------------------------------------------------------
 # Config loader
 # ---------------------------------------------------------------------------
@@ -91,8 +101,8 @@ def config_from_mapping(config: dict | None) -> DetectorConfig:
 
     enabled = bool(_get("enabled", False))
     mode = str(_get("mode", "suggest"))
-    min_score = int(_get("min_score", 3))
-    auto_create_min_score = int(_get("auto_create_min_score", 4))
+    min_score = _safe_int(_get("min_score", 3), 3)
+    auto_create_min_score = _safe_int(_get("auto_create_min_score", 4), 4)
     create_status = str(_get("create_status", "blocked"))
 
     force = _get("force_phrases", DEFAULT_FORCE_PHRASES)
@@ -205,6 +215,15 @@ def score_message(message: str, config: DetectorConfig) -> CandidateDecision:
             forced=False,
         )
 
+    if config.mode == "off":
+        return CandidateDecision(
+            action=CandidateAction.IGNORE,
+            score=0,
+            signals=[],
+            suppressed=False,
+            forced=False,
+        )
+
     text = message.lower()
 
     if _detect_never_phrase(text, config.never_phrases):
@@ -304,7 +323,7 @@ def create_candidate_card(
     title = _title_from_message(user_message)
     body = _card_body(decision, user_message)
     triage = create_status == "triage"
-    initial_status = "blocked" if create_status == "blocked" else "running"
+    initial_status = "running" if triage else "blocked"
 
     with kb.connect(board=board) as conn:
         task_id = kb.create_task(

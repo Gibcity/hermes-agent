@@ -91,6 +91,111 @@ def test_pre_llm_call_creates_blocked_review_card(kanban_home):
     assert tasks[0].status == "blocked"
 
 
+def test_pre_llm_call_idempotent_double_call_one_task(kanban_home):
+    """Calling _on_pre_llm_call twice with identical args must create exactly one task."""
+    plugin = _load_plugin()
+    cfg = {
+        "kanban": {
+            "auto_decompose": True,
+            "orchestrator_profile": "tracer-agent-studio-dev",
+            "candidate_detector": {
+                "enabled": True,
+                "mode": "triage_review",
+                "min_score": 3,
+                "auto_create_min_score": 4,
+                "create_status": "triage",
+            },
+        }
+    }
+
+    msg = "Audit TRACER frontend and backend, compare both, then review with browser QA."
+    history = [{"role": "user", "content": "x"}]
+
+    with patch("hermes_cli.config.load_config", return_value=cfg):
+        result1 = plugin._on_pre_llm_call(
+            session_id="s1",
+            user_message=msg,
+            conversation_history=history,
+        )
+        result2 = plugin._on_pre_llm_call(
+            session_id="s1",
+            user_message=msg,
+            conversation_history=history,
+        )
+
+    assert result1 is not None
+    assert result2 is not None
+    # Both contexts should reference the same card id
+    assert result1["context"] == result2["context"]
+
+    with kb.connect() as conn:
+        tasks = kb.list_tasks(conn)
+    assert len(tasks) == 1
+
+
+def test_pre_llm_call_auto_decompose_downgrade_without_override(kanban_home):
+    """When auto_decompose is true and create_status is triage, default is blocked."""
+    plugin = _load_plugin()
+    cfg = {
+        "kanban": {
+            "auto_decompose": True,
+            "orchestrator_profile": "tracer-agent-studio-dev",
+            "candidate_detector": {
+                "enabled": True,
+                "mode": "triage_review",
+                "min_score": 3,
+                "auto_create_min_score": 4,
+                "create_status": "triage",
+            },
+        }
+    }
+
+    with patch("hermes_cli.config.load_config", return_value=cfg):
+        result = plugin._on_pre_llm_call(
+            session_id="s2",
+            user_message="Audit TRACER frontend and backend, compare both, then review with browser QA.",
+            conversation_history=[{"role": "user", "content": "x"}],
+        )
+
+    assert result is not None
+    with kb.connect() as conn:
+        tasks = kb.list_tasks(conn)
+    assert len(tasks) == 1
+    assert tasks[0].status == "blocked"
+
+
+def test_pre_llm_call_auto_decompose_override_allows_triage(kanban_home):
+    """When allow_auto_decompose_triage is true, triage status is allowed even with auto_decompose."""
+    plugin = _load_plugin()
+    cfg = {
+        "kanban": {
+            "auto_decompose": True,
+            "orchestrator_profile": "tracer-agent-studio-dev",
+            "candidate_detector": {
+                "enabled": True,
+                "mode": "triage_review",
+                "min_score": 3,
+                "auto_create_min_score": 4,
+                "create_status": "triage",
+                "allow_auto_decompose_triage": True,
+            },
+        }
+    }
+
+    with patch("hermes_cli.config.load_config", return_value=cfg):
+        result = plugin._on_pre_llm_call(
+            session_id="s3",
+            user_message="Audit TRACER frontend and backend, compare both, then review with browser QA.",
+            conversation_history=[{"role": "user", "content": "x"}],
+        )
+
+    assert result is not None
+    with kb.connect() as conn:
+        tasks = kb.list_tasks(conn)
+    assert len(tasks) == 1
+    assert tasks[0].status == "triage"
+
+
 def test_register_adds_pre_llm_call_hook():
     plugin = _load_plugin()
     calls = []

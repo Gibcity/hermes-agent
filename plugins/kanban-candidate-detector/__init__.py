@@ -31,7 +31,8 @@ def _create_status(config: dict) -> str:
     cd = kanban.get("candidate_detector") if isinstance(kanban, dict) else None
     requested = str(cd.get("create_status", "blocked")) if isinstance(cd, dict) else "blocked"
     auto_decompose = bool(kanban.get("auto_decompose")) if isinstance(kanban, dict) else False
-    if requested == "triage" and auto_decompose:
+    allow_auto = bool(cd.get("allow_auto_decompose_triage")) if isinstance(cd, dict) else False
+    if requested == "triage" and auto_decompose and not allow_auto:
         return "blocked"
     if requested == "triage":
         return "triage"

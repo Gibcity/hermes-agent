@@ -1569,6 +1569,7 @@ DEFAULT_CONFIG = {
             "min_score": 3,
             "auto_create_min_score": 4,
             "create_status": "blocked",
+            "allow_auto_decompose_triage": False,
         },
     },
 

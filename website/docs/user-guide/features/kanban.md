@@ -233,11 +233,13 @@ kanban:
     min_score: 3
     auto_create_min_score: 4
     create_status: blocked # blocked | triage
+    allow_auto_decompose_triage: false
 ```
 
 - `mode: off` — detector runs silently but produces no cards.
 - `mode: suggest` — emits a suggestion the user can accept or ignore (default safest start).
 - `mode: triage_review` — auto-creates a human-review card using `create_status` (`blocked` by default; `triage` only when you are ready for the decomposer path).
+- `allow_auto_decompose_triage` — when `kanban.auto_decompose` is `true`, the plugin downgrades `create_status: triage` to `blocked` to prevent accidental auto-dispatch. Set this to `true` to explicitly allow triage status even when auto-decompose is enabled.
 - `mode: auto_decompose` — returns an auto-decompose action for future routing policy. Do not use it for risky boards until you trust profile descriptions and have a human-approved dispatch policy.
 
 ### Recommended TRACER setup
